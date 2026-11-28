@@ -65,8 +65,9 @@ if [ "$TARGET" = x86_64-unknown-linux-gnu ]; then
 fi
 LIB="target/$TARGET/release/libwuhu_rust_ffi.a"
 cargo "+$RUST" run --locked --release -p uniffi-bindgen -- generate --library "$LIB" --no-format --language swift --out-dir "$WORK/gen"
-INCLUDE=$(find "target/$TARGET/release/build" -path '*/wasmtime-c-api-impl-*/out/include' -type d)
-test "$(echo "$INCLUDE" | wc -l)" -eq 1
+# Cargo 1.100 lays build scripts out as build/<package>/<hash>/out, earlier ones as build/<package>-<hash>/out.
+INCLUDE=$(find "target/$TARGET/release/build" -path '*/wasmtime-c-api-impl*/out/include' -type d)
+test -d "$INCLUDE"
 # The iroh crate is the commit wuhu-upstreams' iroh/$IROH tag names, the one its release was built from.
 IROH_PACKAGE=$(cargo "+$RUST" metadata --locked --format-version 1 | jq -c '.packages[] | select(.name == "wuhu_iroh")')
 IROH_CRATE=$(dirname "$(echo "$IROH_PACKAGE" | jq -r .manifest_path)")
