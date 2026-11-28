@@ -10,6 +10,8 @@ crate-type = ["staticlib"]
 [dependencies]
 loro-ffi = "=1.17.1"
 uniffi = "=0.31.1"
+# Wuhu's C ABI over iroh (include/wuhu_iroh.h), the commit of wuhu-upstreams' iroh/1.5.0-wuhu.12 release.
+wuhu_iroh = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "22827c03325e46a924bba07e1795cfefd7ae4645" }
 # Upstream's C API release features (cmake/features.cmake defaults): all but
 # disable-logging and all-arch.
 wasmtime-c-api-impl = { version = "=50.0.1", features = [
@@ -55,6 +57,15 @@ strip = "debuginfo"
 
 [profile.release.build-override]
 opt-level = 0
+
+# wuhu_iroh's own [patch] entries, which Cargo reads only from the root manifest.
+[patch.crates-io]
+iroh = { git = "https://github.com/wuhu-labs/iroh", rev = "9b16788070a0be5ae927ef7533de41e76d67d4d9" }
+iroh-base = { git = "https://github.com/wuhu-labs/iroh", rev = "9b16788070a0be5ae927ef7533de41e76d67d4d9" }
+iroh-relay = { git = "https://github.com/wuhu-labs/iroh", rev = "9b16788070a0be5ae927ef7533de41e76d67d4d9" }
+noq = { git = "https://github.com/wuhu-labs/noq", rev = "541fd04653043f307175a4ef2d109853788a1316" }
+noq-proto = { git = "https://github.com/wuhu-labs/noq", rev = "541fd04653043f307175a4ef2d109853788a1316" }
+noq-udp = { git = "https://github.com/wuhu-labs/noq", rev = "541fd04653043f307175a4ef2d109853788a1316" }
 
 [workspace]
 members = [".", "uniffi-bindgen"]
