@@ -37,6 +37,15 @@ wasmtime-c-api-impl = { version = "=50.0.1", features = [
   "pulley",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+idna = "=1.1.0"
+# Unicode 16 non-ICU backend; these data pins preserve the Linux URL contract.
+idna_adapter = "=1.1.0"
+idna_mapping = "=1.1.0"
+unicode-bidi = "=0.3.18"
+unicode-joining-type = "=1.0.0"
+unicode-normalization = "=0.1.24"
+
 # Upstream's release profile (ci/build-release-artifacts.sh) without fat LTO,
 # which would fuse every crate into one archive member: a binary calling only
 # Loro would then carry all of Wasmtime unless its linker drops dead sections.
