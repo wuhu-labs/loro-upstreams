@@ -11,7 +11,8 @@
 # each module in a header directory named after it, with its reference's module
 # map: clang finds an implicit module only at <search path>/<module>/. Each
 # crate of PATCHED is the crates.io tarball of that version and sha256 with
-# patches/<crate>-<version>.patch applied, which every cargo call takes.
+# patches/<crate>-<version>.patch applied, extracted into patched/, which
+# .cargo/config.toml hands every cargo call here.
 set -euxo pipefail
 umask 022
 KIND=$1
@@ -43,7 +44,7 @@ loro_slice() {
     aarch64-apple-visionos-sim) echo xros-arm64-simulator ;;
   esac
 }
-SRC="$(cd "$(dirname "$0")" && pwd)"
+SRC="$(cd "$(dirname "$0")" && pwd -P)"
 WORK="$(mktemp -d)"
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
@@ -63,19 +64,17 @@ fi
 rustup toolchain install "$RUST" --profile minimal --target "$(echo $TARGETS | tr ' ' ,)" --component llvm-tools
 NM="$(rustc "+$RUST" --print sysroot)/lib/rustlib/$(rustc "+$RUST" -vV | sed -n 's/^host: //p')/bin/llvm-nm"
 
-CRATES="$WORK/crates"
+CRATES="$SRC/patched"
+rm -rf "$CRATES"
 mkdir "$CRATES"
-echo '[patch.crates-io]' > "$WORK/patched.toml"
 while read -r crate version sha; do
-  fetch "https://static.crates.io/crates/$crate/$crate-$version.crate" "$CRATES/$crate-$version.crate" "$sha"
-  tar xzf "$CRATES/$crate-$version.crate" -C "$CRATES"
+  fetch "https://static.crates.io/crates/$crate/$crate-$version.crate" "$WORK/$crate-$version.crate" "$sha"
+  tar xzf "$WORK/$crate-$version.crate" -C "$CRATES"
   (cd "$CRATES/$crate-$version" && patch -p1 -F0 < "$SRC/patches/$crate-$version.patch")
-  echo "$crate = { path = \"$CRATES/$crate-$version\" }" >> "$WORK/patched.toml"
 done <<< "$PATCHED"
-cargo() { command cargo "+$RUST" --config "$WORK/patched.toml" "$@"; }
 
 cd "$SRC"
-cargo metadata --locked --format-version 1 > "$WORK/metadata.json"
+cargo "+$RUST" metadata --locked --format-version 1 > "$WORK/metadata.json"
 # Cargo builds each patched crate from its patched copy, never the registry's.
 while read -r crate version sha; do
   jq -e --arg crate "$crate" --arg path "$CRATES/$crate-$version/Cargo.toml" '[.packages[] | select(.name == $crate)] | length == 1 and .[0].source == null and .[0].manifest_path == $path' "$WORK/metadata.json"
@@ -110,9 +109,9 @@ slice() (
   local target=$1 dir="$WORK/$1" loro="$REF/loroFFI.xcframework/$(loro_slice "$1")"
   local lib="target/$target/release/libwuhu_rust_ffi.a"
   cd "$SRC"
-  cargo build --locked --release -p wuhu-rust-ffi --target "$target"
+  cargo "+$RUST" build --locked --release -p wuhu-rust-ffi --target "$target"
   if [ "$target" = x86_64-unknown-linux-gnu ]; then
-    cargo test --locked --release -p wuhu-rust-ffi --target "$target" --lib url_idna::tests
+    cargo "+$RUST" test --locked --release -p wuhu-rust-ffi --target "$target" --lib url_idna::tests
   fi
   mkdir -p "$dir/lib" "$dir/include"
   cp "$lib" "$dir/lib/"
@@ -120,7 +119,7 @@ slice() (
     *-linux-*) strip --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
     *-apple-*) strip -S "$dir/lib/libwuhu_rust_ffi.a" ;;
   esac
-  cargo run --locked --release -p uniffi-bindgen -- generate --library "$lib" --no-format --language swift --out-dir "$dir/gen"
+  cargo "+$RUST" run --locked --release -p uniffi-bindgen -- generate --library "$lib" --no-format --language swift --out-dir "$dir/gen"
   cp "$dir/gen/loroFFI.h" "$dir/include/"
   cp "$IROH_CRATE/include/wuhu_iroh.h" "$dir/include/"
 
@@ -145,7 +144,7 @@ DIST="$WORK/dist"
 mkdir -p "$DIST/recipe"
 cd "$SRC"
 cp ../LICENSE-loro "$DIST/LICENSE-loro"
-cp -R build.sh Cargo.toml Cargo.lock patches src uniffi-bindgen WuhuURLIDNA.h LICENSE-url-idna "$DIST/recipe/"
+cp -R build.sh Cargo.toml Cargo.lock .cargo patches src uniffi-bindgen WuhuURLIDNA.h LICENSE-url-idna "$DIST/recipe/"
 cp PROVENANCE.md "$DIST/PROVENANCE.md"
 {
   echo

@@ -1,0 +1,6 @@
+# netdev and netwatch from their crates.io tarballs with patches/<crate>-<version>.patch,
+# which build.sh extracts into patched/: every cargo call in rust-ffi takes them,
+# including the `cargo metadata` of uniffi-bindgen's library mode.
+[patch.crates-io]
+netdev = { path = "patched/netdev-0.47.0" }
+netwatch = { path = "patched/netwatch-0.20.2" }
