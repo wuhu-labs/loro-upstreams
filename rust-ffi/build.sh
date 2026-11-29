@@ -18,7 +18,7 @@ umask 022
 KIND=$1
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 LORO=1.17.1
-REVISION=7
+REVISION=8
 RUST=1.100.0
 XCFRAMEWORK_SHA=f2d172602cf43e0667d57067d5c8a93650ee0bc91139cce6aced8f469352daaf
 # The lowest floors of the Swift modules that link it (Wuhu's Loro module).
