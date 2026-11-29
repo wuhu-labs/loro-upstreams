@@ -17,7 +17,9 @@ REVISION=5
 RUST=1.100.0
 XCFRAMEWORK_SHA=f2d172602cf43e0667d57067d5c8a93650ee0bc91139cce6aced8f469352daaf
 # The lowest floors of the Swift modules that link it (Wuhu's Loro module).
-export MACOSX_DEPLOYMENT_TARGET=15.0 IPHONEOS_DEPLOYMENT_TARGET=18.0 XROS_DEPLOYMENT_TARGET=2.0
+# Each target's build sees only its own platform's variable: clang refuses a
+# compile that finds two in its environment.
+MACOS=15.0 IOS=18.0 VISIONOS=2.0
 case "$KIND" in
   linux) TARGETS="x86_64-unknown-linux-gnu" ;;
   apple) TARGETS="aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-visionos aarch64-apple-visionos-sim" ;;
@@ -75,7 +77,12 @@ cc -E -P wuhu_iroh.h | grep -oE "(^|[^A-Za-z0-9_])$IROH_API[A-Za-z0-9_]*[[:space
 
 : > "$WORK/provenance.md"
 # Builds and checks one target's library into $WORK/<target>/{lib,include}.
-slice() {
+slice() (
+  case "$1" in
+    *-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=$MACOS ;;
+    *-apple-ios*) export IPHONEOS_DEPLOYMENT_TARGET=$IOS ;;
+    *-apple-visionos*) export XROS_DEPLOYMENT_TARGET=$VISIONOS ;;
+  esac
   local target=$1 dir="$WORK/$1" loro="$REF/loroFFI.xcframework/$(loro_slice "$1")"
   local lib="target/$target/release/libwuhu_rust_ffi.a"
   cd "$SRC"
@@ -106,7 +113,7 @@ slice() {
   fi
   test "$("$NM" -g --quiet lib/libwuhu_rust_ffi.a | grep -c ' T _\{0,1\}rust_eh_personality$')" -eq 1
   echo "- \`$target\`: \`libwuhu_rust_ffi.a\` sha256 \`$(sha256 lib/libwuhu_rust_ffi.a | cut -d' ' -f1)\`, $(wc -l < actual.syms | tr -d ' ') C API symbols, covering all $(wc -l < loro.syms | tr -d ' ') of \`$(loro_slice "$target")/libloro_swift.a\` and all $(wc -l < "$REF/iroh.syms" | tr -d ' ') \`wi_\` functions; \`loroFFI.h\` is byte-identical to that slice's and \`wuhu_iroh.h\` to the crate's." >> "$WORK/provenance.md"
-}
+)
 for target in $TARGETS; do slice "$target"; done
 
 DIST="$WORK/dist"
@@ -119,7 +126,7 @@ cp PROVENANCE.md "$DIST/PROVENANCE.md"
   echo
   echo "## This build"
   echo
-  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$([ "$KIND" = apple ] && echo ", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOSX_DEPLOYMENT_TARGET, iOS $IPHONEOS_DEPLOYMENT_TARGET, visionOS $XROS_DEPLOYMENT_TARGET")."
+  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$([ "$KIND" = apple ] && echo ", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOS, iOS $IOS, visionOS $VISIONOS")."
   echo "- \`Cargo.lock\` sha256 \`$(sha256 Cargo.lock | cut -d' ' -f1)\`."
   echo "- References: loro-swift $LORO's \`loroFFI.xcframework.zip\` (sha256 \`$XCFRAMEWORK_SHA\`); \`iroh/include/wuhu_iroh.h\` of wuhu-labs/wuhu-upstreams at \`$IROH_COMMIT\`."
   cat "$WORK/provenance.md"
