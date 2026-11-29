@@ -1,0 +1,11 @@
+module loroFFI {
+    header "loroFFI.h"
+    export *
+    use "Darwin"
+    use "_Builtin_stdbool"
+    use "_Builtin_stdint"
+}
+module CIroh {
+    header "wuhu_iroh.h"
+    export *
+}
