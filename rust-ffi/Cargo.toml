@@ -10,34 +10,8 @@ crate-type = ["staticlib"]
 [dependencies]
 loro-ffi = "=1.17.1"
 uniffi = "=0.31.1"
-# Wuhu's C ABI over iroh (include/wuhu_iroh.h), the commit of wuhu-upstreams' iroh/1.5.0-wuhu.12 release.
+# Wuhu's C ABI over iroh (include/wuhu_iroh.h), pinned by commit.
 wuhu_iroh = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "22827c03325e46a924bba07e1795cfefd7ae4645" }
-# Upstream's C API release features (cmake/features.cmake defaults): all but
-# disable-logging and all-arch.
-wasmtime-c-api-impl = { version = "=50.0.1", features = [
-  "profiling",
-  "wat",
-  "cache",
-  "parallel-compilation",
-  "wasi",
-  "wasi-http",
-  "logging",
-  "coredump",
-  "addr2line",
-  "demangle",
-  "threads",
-  "gc",
-  "gc-drc",
-  "gc-null",
-  "async",
-  "cranelift",
-  "winch",
-  "debug-builtins",
-  "pooling-allocator",
-  "component-model",
-  "component-model-async",
-  "pulley",
-] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 idna = "=1.1.0"
@@ -48,9 +22,10 @@ unicode-bidi = "=0.3.18"
 unicode-joining-type = "=1.0.0"
 unicode-normalization = "=0.1.24"
 
-# Upstream's release profile (ci/build-release-artifacts.sh) without fat LTO,
-# which would fuse every crate into one archive member: a binary calling only
-# Loro would then carry all of Wasmtime unless its linker drops dead sections.
+# Wasmtime's release profile, which these archives took while they carried it,
+# without fat LTO, which would fuse every crate into one archive member: a
+# binary calling only Loro would then carry all of iroh unless its linker drops
+# dead sections.
 # Panic stays unwind: uniffi turns a Loro panic into a Swift error.
 [profile.release]
 strip = "debuginfo"
