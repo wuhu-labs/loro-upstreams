@@ -7,13 +7,15 @@
 # byte-identical to that slice's in loro-swift's xcframework and every C symbol
 # of its libloro_swift.a is defined; wuhu_iroh.h is byte-identical to the iroh
 # crate's at the commit Cargo.toml pins and every wi_ function it declares is
-# defined; the library carries exactly one Rust std.
+# defined; the library carries exactly one Rust std. Each Apple slice keeps
+# each module in a header directory named after it, with its reference's module
+# map: clang finds an implicit module only at <search path>/<module>/.
 set -euxo pipefail
 umask 022
 KIND=$1
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 LORO=1.17.1
-REVISION=6
+REVISION=7
 RUST=1.100.0
 XCFRAMEWORK_SHA=f2d172602cf43e0667d57067d5c8a93650ee0bc91139cce6aced8f469352daaf
 # The lowest floors of the Swift modules that link it (Wuhu's Loro module).
@@ -69,7 +71,9 @@ mkdir "$REF"
 cd "$REF"
 fetch "https://github.com/loro-dev/loro-swift/releases/download/$LORO/loroFFI.xcframework.zip" loro.zip "$XCFRAMEWORK_SHA"
 unzip -q loro.zip
-curl -sSfL -o wuhu_iroh.h "https://raw.githubusercontent.com/wuhu-labs/wuhu-upstreams/$IROH_COMMIT/iroh/include/wuhu_iroh.h"
+for file in wuhu_iroh.h module.modulemap; do
+  curl -sSfL -o "$file" "https://raw.githubusercontent.com/wuhu-labs/wuhu-upstreams/$IROH_COMMIT/iroh/include/$file"
+done
 # The functions the header declares, after the preprocessor dropped its comments.
 cc -E -P wuhu_iroh.h | grep -oE "(^|[^A-Za-z0-9_])$IROH_API[A-Za-z0-9_]*[[:space:]]*\(" | sed -E 's/.*(wi_[A-Za-z0-9_]*).*/\1/' | sort -u > iroh.syms
 
@@ -100,6 +104,7 @@ slice() (
   cd "$dir"
   cmp "$loro/Headers/loroFFI/loroFFI.h" include/loroFFI.h
   cmp "$REF/wuhu_iroh.h" include/wuhu_iroh.h
+  cmp "$REF/module.modulemap" "$IROH_CRATE/include/module.modulemap"
   api_symbols "$loro/libloro_swift.a" "$LORO_API" > loro.syms
   sort -u loro.syms "$REF/iroh.syms" > expected.syms
   api_symbols lib/libwuhu_rust_ffi.a "$LORO_API|$IROH_API|wuhu_idna" > actual.syms
@@ -117,7 +122,7 @@ DIST="$WORK/dist"
 mkdir -p "$DIST/recipe"
 cd "$SRC"
 cp ../LICENSE-loro "$DIST/LICENSE-loro"
-cp -R build.sh Cargo.toml Cargo.lock src uniffi-bindgen module.modulemap WuhuURLIDNA.h LICENSE-url-idna "$DIST/recipe/"
+cp -R build.sh Cargo.toml Cargo.lock src uniffi-bindgen WuhuURLIDNA.h LICENSE-url-idna "$DIST/recipe/"
 cp PROVENANCE.md "$DIST/PROVENANCE.md"
 {
   echo
@@ -141,8 +146,10 @@ case "$KIND" in
   apple)
     LIBRARIES=()
     for target in $TARGETS; do
-      mkdir -p "$WORK/$target/Headers/WuhuRustFFI"
-      cp "$WORK/$target/include/"* module.modulemap "$WORK/$target/Headers/WuhuRustFFI/"
+      headers="$WORK/$target/Headers"
+      mkdir -p "$headers/loroFFI" "$headers/CIroh"
+      cp "$WORK/$target/include/loroFFI.h" "$REF/loroFFI.xcframework/$(loro_slice "$target")/Headers/loroFFI/module.modulemap" "$headers/loroFFI/"
+      cp "$WORK/$target/include/wuhu_iroh.h" "$REF/module.modulemap" "$headers/CIroh/"
       LIBRARIES+=(-library "$WORK/$target/lib/libwuhu_rust_ffi.a" -headers "$WORK/$target/Headers")
     done
     xcodebuild -create-xcframework "${LIBRARIES[@]}" -output "$DIST/WuhuRustFFI.xcframework"
