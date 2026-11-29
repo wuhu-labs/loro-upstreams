@@ -5258,7 +5258,7 @@ dependencies = [
 [[package]]
 name = "wuhu_iroh"
 version = "0.1.0"
-source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=91d67ab5014babb34d7bd6c2211e398020bb97d4#91d67ab5014babb34d7bd6c2211e398020bb97d4"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=ec332530136a4a95c77325e971ce1a31e5dfcdef#ec332530136a4a95c77325e971ce1a31e5dfcdef"
 dependencies = [
  "bytes",
  "futures-util",
