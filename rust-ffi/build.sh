@@ -44,11 +44,14 @@ WORK="$(mktemp -d)"
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 fetch() { curl -sSfL -o "$2" "$1"; echo "$3  $2" | sha256 -c -; }
-# One library's global text symbols of the C API surfaces, without Mach-O's
-# leading underscore; grep fails the build on a library that yields none. The
-# toolchain's llvm-nm reads the bitcode in Rust staticlibs, which Apple's nm
-# cannot.
-api_symbols() { "$NM" -g --quiet "$1" | awk '$2 == "T" { sub(/^_/, "", $3); print $3 }' | grep -E '^(wasm|wasi|uniffi_|ffi_loro|wuhu_idna|wi_)' | sort -u; }
+# One library's global text symbols of the C API families matching $2, without
+# Mach-O's leading underscore; grep fails the build on a library that yields
+# none, so each reference must carry its own family. The toolchain's llvm-nm
+# reads the bitcode in Rust staticlibs, which Apple's nm cannot.
+WASMTIME_API='wasm|wasi'
+LORO_API='uniffi_|ffi_loro'
+IROH_API='wi_'
+api_symbols() { "$NM" -g --quiet "$1" | awk '$2 == "T" { sub(/^_/, "", $3); print $3 }' | grep -E "^($2)" | sort -u; }
 
 if ! command -v rustup >/dev/null; then
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST" --no-modify-path
@@ -114,11 +117,11 @@ esac
 cmp "iroh/$IROH_HEADER" "$DIST/include/wuhu_iroh.h"
 # uniffi's symbols are the same on every target, so the xcframework's macOS
 # slice is the Loro reference for each.
-api_symbols "$UP/lib/libwasmtime.a" > wasmtime.syms
-api_symbols "loroFFI.xcframework/$LORO_SLICE/libloro_swift.a" > loro.syms
-api_symbols "iroh/$IROH_LIB" > iroh.syms
+api_symbols "$UP/lib/libwasmtime.a" "$WASMTIME_API" > wasmtime.syms
+api_symbols "loroFFI.xcframework/$LORO_SLICE/libloro_swift.a" "$LORO_API" > loro.syms
+api_symbols "iroh/$IROH_LIB" "$IROH_API" > iroh.syms
 sort -u wasmtime.syms loro.syms iroh.syms > expected.syms
-api_symbols "$DIST/lib/libwuhu_rust_ffi.a" > actual.syms
+api_symbols "$DIST/lib/libwuhu_rust_ffi.a" "$WASMTIME_API|$LORO_API|$IROH_API|wuhu_idna" > actual.syms
 if [ "$TARGET" = x86_64-unknown-linux-gnu ]; then
   grep -x wuhu_idna actual.syms
 fi
