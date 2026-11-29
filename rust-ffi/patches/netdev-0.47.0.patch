@@ -1,0 +1,129 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 3b20605..72d00ca 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -114,7 +114,7 @@ version = "0.33"
+ [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies.netlink-sys]
+ version = "0.9"
+ 
+-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies.plist]
++[target.'cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))'.dependencies.plist]
+ version = "1.10"
+ 
+ [target.'cfg(target_os = "android")'.dependencies.dlopen2]
+@@ -132,10 +132,10 @@ optional = true
+ [target.'cfg(target_os = "android")'.dependencies.once_cell]
+ version = "1"
+ 
+-[target.'cfg(target_os = "ios")'.dependencies.block2]
++[target.'cfg(any(target_os = "ios", target_os = "visionos"))'.dependencies.block2]
+ version = "0.6"
+ 
+-[target.'cfg(target_os = "ios")'.dependencies.dispatch2]
++[target.'cfg(any(target_os = "ios", target_os = "visionos"))'.dependencies.dispatch2]
+ version = "0.3"
+ 
+ [target.'cfg(target_os = "macos")'.dependencies.objc2]
+diff --git a/src/interface/ipv6_addr_flags.rs b/src/interface/ipv6_addr_flags.rs
+index 1b26eb7..34617e4 100644
+--- a/src/interface/ipv6_addr_flags.rs
++++ b/src/interface/ipv6_addr_flags.rs
+@@ -60,7 +60,7 @@ pub(crate) use crate::os::illumos::ipv6_addr_flags::*;
+ // On Linux/Android flags come from netlink; this is only reached via the
+ // `unix_interfaces()` fallback when netlink is unavailable. The iOS SDK has no
+ // `SIOCGIFAFLAG_IN6` (`netinet6/in6_var.h` ships for macOS only).
+-#[cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))]
++#[cfg(any(target_os = "linux", target_os = "android", target_os = "ios", target_os = "visionos"))]
+ pub(crate) fn get_ipv6_addr_flags(_ifname: &str, _addr: &std::net::Ipv6Addr) -> Ipv6AddrFlags {
+     Ipv6AddrFlags::default()
+ }
+diff --git a/src/interface/mod.rs b/src/interface/mod.rs
+index c7d1141..1bdf9c0 100644
+--- a/src/interface/mod.rs
++++ b/src/interface/mod.rs
+@@ -95,7 +95,7 @@ pub(crate) fn interfaces() -> Vec<Interface> {
+     {
+         crate::os::macos::interface::interfaces()
+     }
+-    #[cfg(target_os = "ios")]
++    #[cfg(any(target_os = "ios", target_os = "visionos"))]
+     {
+         crate::os::ios::interface::interfaces()
+     }
+diff --git a/src/os/mod.rs b/src/os/mod.rs
+index 60c8d05..c1aa93a 100644
+--- a/src/os/mod.rs
++++ b/src/os/mod.rs
+@@ -13,7 +13,7 @@ pub mod darwin;
+ #[cfg(target_os = "macos")]
+ pub mod macos;
+ 
+-#[cfg(target_os = "ios")]
++#[cfg(any(target_os = "ios", target_os = "visionos"))]
+ pub mod ios;
+ 
+ #[cfg(target_os = "windows")]
+diff --git a/src/os/unix/dns.rs b/src/os/unix/dns.rs
+index e2452d5..8631646 100644
+--- a/src/os/unix/dns.rs
++++ b/src/os/unix/dns.rs
+@@ -2,7 +2,7 @@ use std::fs::read_to_string;
+ use std::net::IpAddr;
+ use std::net::ToSocketAddrs;
+ 
+-#[cfg_attr(target_os = "ios", allow(dead_code))]
++#[cfg_attr(any(target_os = "ios", target_os = "visionos"), allow(dead_code))]
+ // Not yet called on illumos: DNS/gateway discovery isn't implemented there (see
+ // crate::os::illumos::interface).
+ #[cfg_attr(target_os = "illumos", allow(dead_code))]
+diff --git a/src/os/unix/interface.rs b/src/os/unix/interface.rs
+index 136ef27..0d518e9 100644
+--- a/src/os/unix/interface.rs
++++ b/src/os/unix/interface.rs
+@@ -211,6 +211,7 @@ fn unix_interfaces_inner(
+         #[cfg(any(
+             target_os = "macos",
+             target_os = "ios",
++            target_os = "visionos",
+             target_os = "freebsd",
+             target_os = "openbsd",
+             target_os = "netbsd"
+diff --git a/src/os/unix/link_speed.rs b/src/os/unix/link_speed.rs
+index 7a5dda6..f3465d0 100644
+--- a/src/os/unix/link_speed.rs
++++ b/src/os/unix/link_speed.rs
+@@ -1,6 +1,7 @@
+ #![cfg(any(
+     target_os = "macos",
+     target_os = "ios",
++    target_os = "visionos",
+     target_os = "freebsd",
+     target_os = "openbsd",
+     target_os = "netbsd"
+@@ -10,7 +11,7 @@
+ use libc::{AF_INET, IFNAMSIZ, SOCK_DGRAM, close, ioctl, socket};
+ use std::ffi::CString;
+ 
+-#[cfg(any(target_os = "macos", target_os = "ios"))]
++#[cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))]
+ use macos_subtypes::{ifm_subtype, map_subtype_to_bps};
+ 
+ #[cfg(target_os = "freebsd")]
+@@ -100,7 +101,7 @@ struct ifmediareq {
+ // extended types. However, some BSD variants (OpenBSD and NetBSD) don't define SIOCGIFXMEDIA.
+ // This code uses SIOCGIFXMEDIA where available, otherwise SIOCGIFMEDIA.
+ 
+-#[cfg(any(target_os = "macos", target_os = "ios"))]
++#[cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))]
+ // #define SIOCGIFXMEDIA   _IOWR('i', 72, struct ifmediareq)
+ const SIOCGIFXMEDIA: u64 = 0xc02c6948;
+ // #define SIOCGIFMEDIA    _IOWR('i', 56, struct ifmediareq)
+@@ -180,7 +181,7 @@ const IFM_HPNA_1: i32 = 17; // HomePNA 1.0 (1Mb/s)
+ 
+ // The following constants are different on every BSD variant and macOS
+ 
+-#[cfg(any(target_os = "macos", target_os = "ios"))]
++#[cfg(any(target_os = "macos", target_os = "ios", target_os = "visionos"))]
+ mod macos_subtypes {
+     // https://github.com/apple/darwin-xnu/blob/main/bsd/net/if_media.h
+     // MacOSX.sdk/usr/include/net/if_media.h
