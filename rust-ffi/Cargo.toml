@@ -11,7 +11,7 @@ crate-type = ["staticlib"]
 loro-ffi = "=1.17.1"
 uniffi = "=0.31.1"
 # Wuhu's C ABI over iroh (include/wuhu_iroh.h), pinned by commit.
-wuhu_iroh = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "91d67ab5014babb34d7bd6c2211e398020bb97d4" }
+wuhu_iroh = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "ec332530136a4a95c77325e971ce1a31e5dfcdef" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 idna = "=1.1.0"
