@@ -2,14 +2,17 @@
 # Builds wuhu-rust-ffi, loro-swift's Rust FFI and Wuhu's iroh C ABI in one
 # staticlib with one Rust std, for every target of one kind:
 #   build.sh linux <out>   x86_64-unknown-linux-gnu, one tarball
-#   build.sh apple <out>   one xcframework: arm64 macOS, iOS and the iOS simulator
+#   build.sh apple <out>   one xcframework: arm64 macOS, iOS, visionOS and their simulators
 # Each target's library is checked against what it replaces: loroFFI.h is
 # byte-identical to that slice's in loro-swift's xcframework and every C symbol
 # of its libloro_swift.a is defined; wuhu_iroh.h is byte-identical to the iroh
 # crate's at the commit Cargo.toml pins and every wi_ function it declares is
 # defined; the library carries exactly one Rust std. Each Apple slice keeps
 # each module in a header directory named after it, with its reference's module
-# map: clang finds an implicit module only at <search path>/<module>/.
+# map: clang finds an implicit module only at <search path>/<module>/. Each
+# crate of PATCHED is the crates.io tarball of that version and sha256 with
+# patches/<crate>-<version>.patch applied, extracted into patched/, which
+# .cargo/config.toml hands every cargo call here.
 set -euxo pipefail
 umask 022
 KIND=$1
@@ -21,10 +24,13 @@ XCFRAMEWORK_SHA=f2d172602cf43e0667d57067d5c8a93650ee0bc91139cce6aced8f469352daaf
 # The lowest floors of the Swift modules that link it (Wuhu's Loro module).
 # Each target's build sees only its own platform's variable: clang refuses a
 # compile that finds two in its environment.
-MACOS=15.0 IOS=18.0
+MACOS=15.0 IOS=18.0 XROS=2.0
+# <crate> <version> <sha256 of its .crate>, one per line.
+PATCHED="netdev 0.47.0 98a4d13f8061600697d721c5fd45262aba533a7d4a7670e7c64fd02d68e4a9fb
+netwatch 0.20.2 2acf7a1ca9205d7c1fc9a1595193a8cbaa7537b4a07dca93c6ae3de7c8d0e597"
 case "$KIND" in
   linux) TARGETS="x86_64-unknown-linux-gnu" ;;
-  apple) TARGETS="aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim" ;;
+  apple) TARGETS="aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-visionos aarch64-apple-visionos-sim" ;;
   *) echo "usage: $0 linux|apple <out>" >&2; exit 2 ;;
 esac
 # A target's slice of loro-swift's xcframework. It has no Linux slice; uniffi's
@@ -34,9 +40,11 @@ loro_slice() {
     x86_64-unknown-linux-gnu | aarch64-apple-darwin) echo macos-arm64_x86_64 ;;
     aarch64-apple-ios) echo ios-arm64 ;;
     aarch64-apple-ios-sim) echo ios-arm64_x86_64-simulator ;;
+    aarch64-apple-visionos) echo xros-arm64 ;;
+    aarch64-apple-visionos-sim) echo xros-arm64-simulator ;;
   esac
 }
-SRC="$(cd "$(dirname "$0")" && pwd)"
+SRC="$(cd "$(dirname "$0")" && pwd -P)"
 WORK="$(mktemp -d)"
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
@@ -56,8 +64,21 @@ fi
 rustup toolchain install "$RUST" --profile minimal --target "$(echo $TARGETS | tr ' ' ,)" --component llvm-tools
 NM="$(rustc "+$RUST" --print sysroot)/lib/rustlib/$(rustc "+$RUST" -vV | sed -n 's/^host: //p')/bin/llvm-nm"
 
+CRATES="$SRC/patched"
+rm -rf "$CRATES"
+mkdir "$CRATES"
+while read -r crate version sha; do
+  fetch "https://static.crates.io/crates/$crate/$crate-$version.crate" "$WORK/$crate-$version.crate" "$sha"
+  tar xzf "$WORK/$crate-$version.crate" -C "$CRATES"
+  (cd "$CRATES/$crate-$version" && patch -p1 -F0 < "$SRC/patches/$crate-$version.patch")
+done <<< "$PATCHED"
+
 cd "$SRC"
 cargo "+$RUST" metadata --locked --format-version 1 > "$WORK/metadata.json"
+# Cargo builds each patched crate from its patched copy, never the registry's.
+while read -r crate version sha; do
+  jq -e --arg crate "$crate" --arg path "$CRATES/$crate-$version/Cargo.toml" '[.packages[] | select(.name == $crate)] | length == 1 and .[0].source == null and .[0].manifest_path == $path' "$WORK/metadata.json"
+done <<< "$PATCHED"
 IROH_PACKAGE=$(jq -c '.packages[] | select(.name == "wuhu_iroh")' "$WORK/metadata.json")
 IROH_CRATE=$(dirname "$(echo "$IROH_PACKAGE" | jq -r .manifest_path)")
 IROH_COMMIT=$(echo "$IROH_PACKAGE" | jq -r .source | sed -n 's/^git+https:\/\/github.com\/wuhu-labs\/wuhu-upstreams?rev=[0-9a-f]*#\([0-9a-f]\{40\}\)$/\1/p')
@@ -83,6 +104,7 @@ slice() (
   case "$1" in
     *-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=$MACOS ;;
     *-apple-ios*) export IPHONEOS_DEPLOYMENT_TARGET=$IOS ;;
+    *-apple-visionos*) export XROS_DEPLOYMENT_TARGET=$XROS ;;
   esac
   local target=$1 dir="$WORK/$1" loro="$REF/loroFFI.xcframework/$(loro_slice "$1")"
   local lib="target/$target/release/libwuhu_rust_ffi.a"
@@ -122,14 +144,17 @@ DIST="$WORK/dist"
 mkdir -p "$DIST/recipe"
 cd "$SRC"
 cp ../LICENSE-loro "$DIST/LICENSE-loro"
-cp -R build.sh Cargo.toml Cargo.lock src uniffi-bindgen WuhuURLIDNA.h LICENSE-url-idna "$DIST/recipe/"
+cp -R build.sh Cargo.toml Cargo.lock .cargo patches src uniffi-bindgen WuhuURLIDNA.h LICENSE-url-idna "$DIST/recipe/"
 cp PROVENANCE.md "$DIST/PROVENANCE.md"
 {
   echo
   echo "## This build"
   echo
-  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$([ "$KIND" = apple ] && echo ", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOS, iOS $IOS")."
+  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$([ "$KIND" = apple ] && echo ", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOS, iOS $IOS, visionOS $XROS")."
   echo "- \`Cargo.lock\` sha256 \`$(sha256 Cargo.lock | cut -d' ' -f1)\`."
+  while read -r crate version sha; do
+    echo "- \`$crate\` $version: the crates.io \`.crate\` of sha256 \`$sha\` with \`patches/$crate-$version.patch\` (sha256 \`$(sha256 "patches/$crate-$version.patch" | cut -d' ' -f1)\`)."
+  done <<< "$PATCHED"
   echo "- References: loro-swift $LORO's \`loroFFI.xcframework.zip\` (sha256 \`$XCFRAMEWORK_SHA\`); \`iroh/include/wuhu_iroh.h\` of wuhu-labs/wuhu-upstreams at \`$IROH_COMMIT\`."
   cat "$WORK/provenance.md"
 } >> "$DIST/PROVENANCE.md"
