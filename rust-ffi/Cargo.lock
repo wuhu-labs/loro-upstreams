@@ -5292,7 +5292,7 @@ dependencies = [
 [[package]]
 name = "wuhu_net"
 version = "0.1.0"
-source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=a0eec93f7c5814d20630568113c876e889779971#a0eec93f7c5814d20630568113c876e889779971"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=c39fc9ab43b3cf253fb06788654e1d2f095cad1b#c39fc9ab43b3cf253fb06788654e1d2f095cad1b"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -5303,6 +5303,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libc",
  "rustls",
  "rustls-platform-verifier",
  "socket2",
