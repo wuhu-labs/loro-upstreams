@@ -5304,11 +5304,12 @@ dependencies = [
 [[package]]
 name = "wuhu_net"
 version = "0.1.0"
-source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=cf3310e399ea0fb0452a7675e8fa0bc05fa28a17#cf3310e399ea0fb0452a7675e8fa0bc05fa28a17"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=0dd56ff440f4b2c646256d07b229af30a0fb4ddc#0dd56ff440f4b2c646256d07b229af30a0fb4ddc"
 dependencies = [
  "arc-swap",
  "bytes",
  "futures-util",
+ "h2",
  "http",
  "http-body",
  "http-body-util",
@@ -5320,6 +5321,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+ "tower-service",
  "tungstenite",
 ]
 
