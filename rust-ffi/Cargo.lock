@@ -5292,7 +5292,7 @@ dependencies = [
 [[package]]
 name = "wuhu_net"
 version = "0.1.0"
-source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=c39fc9ab43b3cf253fb06788654e1d2f095cad1b#c39fc9ab43b3cf253fb06788654e1d2f095cad1b"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=24dcabbfdc867beaba9c0b3f29d2f4449b89e33e#24dcabbfdc867beaba9c0b3f29d2f4449b89e33e"
 dependencies = [
  "arc-swap",
  "bytes",
