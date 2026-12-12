@@ -12,6 +12,8 @@ loro-ffi = "=1.17.1"
 uniffi = "=0.31.1"
 # Wuhu's C ABI over iroh (include/wuhu_iroh.h), pinned by commit.
 wuhu_iroh = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "ec332530136a4a95c77325e971ce1a31e5dfcdef" }
+# Wuhu's C ABI over hyper, rustls and tungstenite (include/wuhu_net.h), pinned by commit.
+wuhu_net = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "6f314946e4025ff7b1750f4ffc0b9df131fa7c0f" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 idna = "=1.1.0"

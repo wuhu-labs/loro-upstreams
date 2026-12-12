@@ -1,7 +1,8 @@
-//! loro-swift's FFI crate (its lib.rs, verbatim) and Wuhu's iroh C ABI in one
-//! staticlib with one Rust std.
+//! loro-swift's FFI crate (its lib.rs, verbatim), Wuhu's iroh C ABI and Wuhu's
+//! net C ABI in one staticlib with one Rust std.
 //! Linux also exposes Wuhu’s Unicode 16 URL IDNA adapter from the same archive.
 loro_ffi::uniffi_reexport_scaffolding!();
 extern crate wuhu_iroh;
+extern crate wuhu_net;
 #[cfg(target_os = "linux")]
 mod url_idna;

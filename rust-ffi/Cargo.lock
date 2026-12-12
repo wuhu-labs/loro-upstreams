@@ -4309,6 +4309,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48ac77174b19c110a50ab2128b24215ac9cb40e0e12e093fb602d175c569d22"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.10.4",
+ "sha1",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "twox-hash"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5253,6 +5269,7 @@ dependencies = [
  "unicode-normalization",
  "uniffi",
  "wuhu_iroh",
+ "wuhu_net",
 ]
 
 [[package]]
@@ -5270,6 +5287,30 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "wuhu_net"
+version = "0.1.0"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=6f314946e4025ff7b1750f4ffc0b9df131fa7c0f#6f314946e4025ff7b1750f4ffc0b9df131fa7c0f"
+dependencies = [
+ "arc-swap",
+ "bytes",
+ "futures-util",
+ "h2",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "libc",
+ "rustls",
+ "rustls-platform-verifier",
+ "socket2",
+ "tokio",
+ "tokio-rustls",
+ "tower-service",
+ "tungstenite",
 ]
 
 [[package]]
