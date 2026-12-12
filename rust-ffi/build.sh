@@ -166,6 +166,8 @@ slice() (
   case "$target" in
     *-linux-gnu) strip --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
     *-apple-*) strip -S "$dir/lib/libwuhu_rust_ffi.a" ;;
+    # llvm-strip refuses the import-library members of an MSVC archive ("unsupported object file format").
+    *-windows-msvc) ;;
     *) "$LLVM/llvm-strip" --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
   esac
   cargo "+$RUST" run --locked --release -p uniffi-bindgen -- generate --library "$lib" --no-format --language swift --out-dir "$dir/gen"
@@ -196,16 +198,19 @@ cd "$SRC"
 cp ../LICENSE-loro "$DIST/LICENSE-loro"
 cp -R build.sh Cargo.toml Cargo.lock .cargo patches src uniffi-bindgen WuhuURLIDNA.h LICENSE-url-idna "$DIST/recipe/"
 cp PROVENANCE.md "$DIST/PROVENANCE.md"
+# macOS's bash 3.2 cannot parse a case inside a quoted command substitution.
+case "$KIND" in
+  apple) TOOLCHAIN=", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOS, iOS $IOS, visionOS $XROS" ;;
+  android) TOOLCHAIN=", Android NDK $(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK/source.properties"), API $ANDROID_API" ;;
+  ohos) TOOLCHAIN=", OpenHarmony SDK native $(jq -r '.version + " (API " + .apiVersion + ")"' "$OHOS_NDK/oh-uni-package.json")" ;;
+  windows) TOOLCHAIN=", MSVC with the dynamic CRT" ;;
+  *) TOOLCHAIN= ;;
+esac
 {
   echo
   echo "## This build"
   echo
-  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$(case "$KIND" in
-    apple) echo ", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOS, iOS $IOS, visionOS $XROS" ;;
-    android) echo ", Android NDK $(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK/source.properties"), API $ANDROID_API" ;;
-    ohos) echo ", OpenHarmony SDK native $(jq -r '.version + " (API " + .apiVersion + ")"' "$OHOS_NDK/oh-uni-package.json")" ;;
-    windows) echo ", MSVC with the dynamic CRT" ;;
-  esac)."
+  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$TOOLCHAIN."
   echo "- \`Cargo.lock\` sha256 \`$(sha256 Cargo.lock | cut -d' ' -f1)\`."
   while read -r crate version sha; do
     echo "- \`$crate\` $version: the crates.io \`.crate\` of sha256 \`$sha\` with \`patches/$crate-$version.patch\` (sha256 \`$(sha256 "patches/$crate-$version.patch" | cut -d' ' -f1)\`)."
