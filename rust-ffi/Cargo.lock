@@ -4083,18 +4083,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tokio-tungstenite"
-version = "0.30.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17a073bfed563fa236697a068031408a93cd9522e08abf9933ead3e73411bd71"
-dependencies = [
- "futures-util",
- "log",
- "tokio",
- "tungstenite",
-]
-
-[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5304,7 +5292,7 @@ dependencies = [
 [[package]]
 name = "wuhu_net"
 version = "0.1.0"
-source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=0dd56ff440f4b2c646256d07b229af30a0fb4ddc#0dd56ff440f4b2c646256d07b229af30a0fb4ddc"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=a0eec93f7c5814d20630568113c876e889779971#a0eec93f7c5814d20630568113c876e889779971"
 dependencies = [
  "arc-swap",
  "bytes",
@@ -5320,7 +5308,6 @@ dependencies = [
  "socket2",
  "tokio",
  "tokio-rustls",
- "tokio-tungstenite",
  "tower-service",
  "tungstenite",
 ]
