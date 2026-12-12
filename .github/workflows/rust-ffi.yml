@@ -11,11 +11,37 @@ jobs:
         include:
           - runner: ubuntu-24.04
             kind: linux
+          - runner: ubuntu-24.04-arm
+            kind: linux-arm64
+          # NDK r27c, the one Scarif's android-sdk takes its sysroot from.
+          - runner: ubuntu-24.04
+            kind: android
+          # OpenHarmony 7.0 (API 26), the NDK Scarif's ohos-sdk was built against.
+          - runner: ubuntu-24.04
+            kind: ohos
+          - runner: windows-2025
+            kind: windows
           - runner: macos-15
             kind: apple
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+      - if: matrix.kind == 'android'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" > /dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - if: matrix.kind == 'ohos'
+        id: ohos
+        uses: openharmony-rs/setup-ohos-sdk@b312caf8a43bb836aa24c08f65f97e1f09a89cad # v1.0.1
+        with:
+          version: '7.0'
+          components: native
+          cache: false
+      - if: matrix.kind == 'ohos'
+        run: echo "OHOS_NDK=${{ steps.ohos.outputs.ohos_sdk_native }}" >> "$GITHUB_ENV"
       - run: bash rust-ffi/build.sh ${{ matrix.kind }} "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         with:

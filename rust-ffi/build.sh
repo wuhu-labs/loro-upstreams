@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 # Builds wuhu-rust-ffi, loro-swift's Rust FFI and Wuhu's iroh C ABI in one
 # staticlib with one Rust std, for every target of one kind:
-#   build.sh linux <out>   x86_64-unknown-linux-gnu, one tarball
-#   build.sh apple <out>   one xcframework: arm64 macOS, iOS, visionOS and their simulators
+#   build.sh linux <out>         x86_64-unknown-linux-gnu, one tarball
+#   build.sh linux-arm64 <out>   aarch64-unknown-linux-gnu, one tarball (native arm64 host)
+#   build.sh android <out>       aarch64/x86_64-linux-android at API $ANDROID_API, one tarball;
+#                                $ANDROID_NDK is the NDK
+#   build.sh ohos <out>          aarch64/x86_64-unknown-linux-ohos, one tarball; $OHOS_NDK is
+#                                the `native` folder of the OpenHarmony SDK
+#   build.sh windows <out>       x86_64/aarch64-pc-windows-msvc with the dynamic CRT, one
+#                                tarball (Windows host with MSVC and clang)
+#   build.sh apple <out>         one xcframework: arm64 macOS, iOS, visionOS and their simulators
+# A tarball of several targets keeps one include/ (each target's headers are
+# byte-identical) and each library at lib/<target>/.
 # Each target's library is checked against what it replaces: loroFFI.h is
 # byte-identical to that slice's in loro-swift's xcframework and every C symbol
 # of its libloro_swift.a is defined; wuhu_iroh.h is byte-identical to the iroh
@@ -25,25 +34,34 @@ XCFRAMEWORK_SHA=f2d172602cf43e0667d57067d5c8a93650ee0bc91139cce6aced8f469352daaf
 # Each target's build sees only its own platform's variable: clang refuses a
 # compile that finds two in its environment.
 MACOS=15.0 IOS=18.0 XROS=2.0
+# Scarif's Android triple (aarch64/x86_64-unknown-linux-android31).
+ANDROID_API=31
 # <crate> <version> <sha256 of its .crate>, one per line.
 PATCHED="netdev 0.47.0 98a4d13f8061600697d721c5fd45262aba533a7d4a7670e7c64fd02d68e4a9fb
 netwatch 0.20.2 2acf7a1ca9205d7c1fc9a1595193a8cbaa7537b4a07dca93c6ae3de7c8d0e597"
 case "$KIND" in
   linux) TARGETS="x86_64-unknown-linux-gnu" ;;
+  linux-arm64) TARGETS="aarch64-unknown-linux-gnu" ;;
+  android) TARGETS="aarch64-linux-android x86_64-linux-android"; test -d "$ANDROID_NDK" ;;
+  ohos) TARGETS="aarch64-unknown-linux-ohos x86_64-unknown-linux-ohos"; test -d "$OHOS_NDK" ;;
+  windows) TARGETS="x86_64-pc-windows-msvc aarch64-pc-windows-msvc" ;;
   apple) TARGETS="aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-visionos aarch64-apple-visionos-sim" ;;
-  *) echo "usage: $0 linux|apple <out>" >&2; exit 2 ;;
+  *) echo "usage: $0 linux|linux-arm64|android|ohos|windows|apple <out>" >&2; exit 2 ;;
 esac
-# A target's slice of loro-swift's xcframework. It has no Linux slice; uniffi's
-# symbols and header are the same on every target, so Linux takes macOS's.
+# A target's slice of loro-swift's xcframework. It has only Apple slices;
+# uniffi's symbols and header are the same on every target, so every other
+# target takes macOS's.
 loro_slice() {
   case "$1" in
-    x86_64-unknown-linux-gnu | aarch64-apple-darwin) echo macos-arm64_x86_64 ;;
     aarch64-apple-ios) echo ios-arm64 ;;
     aarch64-apple-ios-sim) echo ios-arm64_x86_64-simulator ;;
     aarch64-apple-visionos) echo xros-arm64 ;;
     aarch64-apple-visionos-sim) echo xros-arm64-simulator ;;
+    *) echo macos-arm64_x86_64 ;;
   esac
 }
+# Git Bash hands native Windows paths back from cargo and rustc.
+posix() { if command -v cygpath >/dev/null; then cygpath -u "$1"; else echo "$1"; fi; }
 SRC="$(cd "$(dirname "$0")" && pwd -P)"
 WORK="$(mktemp -d)"
 
@@ -55,14 +73,15 @@ fetch() { curl -sSfL -o "$2" "$1"; echo "$3  $2" | sha256 -c -; }
 # reads the bitcode in Rust staticlibs, which Apple's nm cannot.
 LORO_API='uniffi_|ffi_loro'
 IROH_API='wi_'
-api_symbols() { "$NM" -g --quiet "$1" | awk '$2 == "T" { sub(/^_/, "", $3); print $3 }' | grep -E "^($2)" | sort -u; }
+api_symbols() { "$NM" -g --quiet "$1" | tr -d '\r' | awk '$2 == "T" { sub(/^_/, "", $3); print $3 }' | grep -E "^($2)" | sort -u; }
 
 if ! command -v rustup >/dev/null; then
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUST" --no-modify-path
   export PATH="$HOME/.cargo/bin:$PATH"
 fi
 rustup toolchain install "$RUST" --profile minimal --target "$(echo $TARGETS | tr ' ' ,)" --component llvm-tools
-NM="$(rustc "+$RUST" --print sysroot)/lib/rustlib/$(rustc "+$RUST" -vV | sed -n 's/^host: //p')/bin/llvm-nm"
+LLVM="$(posix "$(rustc "+$RUST" --print sysroot)")/lib/rustlib/$(rustc "+$RUST" -vV | sed -n 's/^host: //p')/bin"
+NM="$LLVM/llvm-nm"
 
 CRATES="$SRC/patched"
 rm -rf "$CRATES"
@@ -77,10 +96,11 @@ cd "$SRC"
 cargo "+$RUST" metadata --locked --format-version 1 > "$WORK/metadata.json"
 # Cargo builds each patched crate from its patched copy, never the registry's.
 while read -r crate version sha; do
-  jq -e --arg crate "$crate" --arg path "$CRATES/$crate-$version/Cargo.toml" '[.packages[] | select(.name == $crate)] | length == 1 and .[0].source == null and .[0].manifest_path == $path' "$WORK/metadata.json"
+  jq -e --arg crate "$crate" '[.packages[] | select(.name == $crate)] | length == 1 and .[0].source == null' "$WORK/metadata.json"
+  test "$(posix "$(jq -r --arg crate "$crate" '.packages[] | select(.name == $crate) | .manifest_path' "$WORK/metadata.json")")" = "$CRATES/$crate-$version/Cargo.toml"
 done <<< "$PATCHED"
 IROH_PACKAGE=$(jq -c '.packages[] | select(.name == "wuhu_iroh")' "$WORK/metadata.json")
-IROH_CRATE=$(dirname "$(echo "$IROH_PACKAGE" | jq -r .manifest_path)")
+IROH_CRATE=$(dirname "$(posix "$(echo "$IROH_PACKAGE" | jq -r .manifest_path)")")
 IROH_COMMIT=$(echo "$IROH_PACKAGE" | jq -r .source | sed -n 's/^git+https:\/\/github.com\/wuhu-labs\/wuhu-upstreams?rev=[0-9a-f]*#\([0-9a-f]\{40\}\)$/\1/p')
 test -n "$IROH_COMMIT"
 IROH=$(jq -r '.packages[] | select(.name == "iroh") | .version' "$WORK/metadata.json")
@@ -96,28 +116,56 @@ for file in wuhu_iroh.h module.modulemap; do
   curl -sSfL -o "$file" "https://raw.githubusercontent.com/wuhu-labs/wuhu-upstreams/$IROH_COMMIT/iroh/include/$file"
 done
 # The functions the header declares, after the preprocessor dropped its comments.
-cc -E -P wuhu_iroh.h | grep -oE "(^|[^A-Za-z0-9_])$IROH_API[A-Za-z0-9_]*[[:space:]]*\(" | sed -E 's/.*(wi_[A-Za-z0-9_]*).*/\1/' | sort -u > iroh.syms
+$(command -v cc || command -v clang) -E -P wuhu_iroh.h | grep -oE "(^|[^A-Za-z0-9_])$IROH_API[A-Za-z0-9_]*[[:space:]]*\(" | sed -E 's/.*(wi_[A-Za-z0-9_]*).*/\1/' | sort -u > iroh.syms
 
 : > "$WORK/provenance.md"
+# The C compiler and linker of a cross target: $1 runs with the flags after it.
+cross_cc() {
+  local target=$1 tool="$WORK/bin/$1-clang" var
+  shift
+  mkdir -p "$WORK/bin"
+  printf '#!/bin/sh\nexec %s "$@"\n' "$*" > "$tool"
+  chmod +x "$tool"
+  var=$(echo "$target" | tr a-z- A-Z_)
+  export "CC_${target//-/_}=$tool" "CARGO_TARGET_${var}_LINKER=$tool"
+}
 # Builds and checks one target's library into $WORK/<target>/{lib,include}.
 slice() (
   case "$1" in
     *-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=$MACOS ;;
     *-apple-ios*) export IPHONEOS_DEPLOYMENT_TARGET=$IOS ;;
     *-apple-visionos*) export XROS_DEPLOYMENT_TARGET=$XROS ;;
+    *-linux-android)
+      cross_cc "$1" "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/$1$ANDROID_API-clang"
+      export "AR_${1//-/_}=$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" ;;
+    *-linux-ohos)
+      cross_cc "$1" "$OHOS_NDK/llvm/bin/clang" "--target=$1" "--sysroot=$OHOS_NDK/sysroot" -fuse-ld=lld
+      export "AR_${1//-/_}=$OHOS_NDK/llvm/bin/llvm-ar" ;;
   esac
   local target=$1 dir="$WORK/$1" loro="$REF/loroFFI.xcframework/$(loro_slice "$1")"
   local lib="target/$target/release/libwuhu_rust_ffi.a"
-  cd "$SRC"
-  cargo "+$RUST" build --locked --release -p wuhu-rust-ffi --target "$target"
-  if [ "$target" = x86_64-unknown-linux-gnu ]; then
-    cargo "+$RUST" test --locked --release -p wuhu-rust-ffi --target "$target" --lib url_idna::tests
-  fi
-  mkdir -p "$dir/lib" "$dir/include"
-  cp "$lib" "$dir/lib/"
   case "$target" in
-    *-linux-*) strip --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
+    *-windows-msvc)
+      lib="target/$target/release/wuhu_rust_ffi.lib"
+      # Swift on Windows links the dynamic CRT, Rust's default there.
+      if rustc "+$RUST" --print cfg --target "$target" | grep -F crt-static; then exit 1; fi ;;
+  esac
+  cd "$SRC"
+  cargo "+$RUST" rustc --locked --release -p wuhu-rust-ffi --target "$target" -- --print native-static-libs 2> "$WORK/$target.log" || { cat "$WORK/$target.log"; exit 1; }
+  cat "$WORK/$target.log"
+  local native
+  native=$(tr -d '\r' < "$WORK/$target.log" | sed -n 's/^note: native-static-libs: //p')
+  test -n "$native"
+  case "$target" in
+    *-linux-gnu)
+      cargo "+$RUST" test --locked --release -p wuhu-rust-ffi --target "$target" --lib url_idna::tests ;;
+  esac
+  mkdir -p "$dir/lib" "$dir/include"
+  cp "$lib" "$dir/lib/libwuhu_rust_ffi.a"
+  case "$target" in
+    *-linux-gnu) strip --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
     *-apple-*) strip -S "$dir/lib/libwuhu_rust_ffi.a" ;;
+    *) "$LLVM/llvm-strip" --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
   esac
   cargo "+$RUST" run --locked --release -p uniffi-bindgen -- generate --library "$lib" --no-format --language swift --out-dir "$dir/gen"
   cp "$dir/gen/loroFFI.h" "$dir/include/"
@@ -132,11 +180,12 @@ slice() (
   api_symbols lib/libwuhu_rust_ffi.a "$LORO_API|$IROH_API|wuhu_idna" > actual.syms
   comm -23 expected.syms actual.syms > missing.syms
   test ! -s missing.syms
-  if [ "$target" = x86_64-unknown-linux-gnu ]; then
-    grep -x wuhu_idna actual.syms
-  fi
-  test "$("$NM" -g --quiet lib/libwuhu_rust_ffi.a | grep -c ' T _\{0,1\}rust_eh_personality$')" -eq 1
-  echo "- \`$target\`: \`libwuhu_rust_ffi.a\` sha256 \`$(sha256 lib/libwuhu_rust_ffi.a | cut -d' ' -f1)\`, $(wc -l < actual.syms | tr -d ' ') C API symbols, covering all $(wc -l < loro.syms | tr -d ' ') of \`$(loro_slice "$target")/libloro_swift.a\` and all $(wc -l < "$REF/iroh.syms" | tr -d ' ') \`wi_\` functions; \`loroFFI.h\` is byte-identical to that slice's and \`wuhu_iroh.h\` to the crate's." >> "$WORK/provenance.md"
+  case "$target" in
+    *-linux-gnu | *-linux-ohos) grep -x wuhu_idna actual.syms ;;
+    *) if grep -x wuhu_idna actual.syms; then exit 1; fi ;;
+  esac
+  test "$("$NM" -g --quiet lib/libwuhu_rust_ffi.a | tr -d '\r' | grep -c ' T _\{0,1\}rust_eh_personality$')" -eq 1
+  echo "- \`$target\`: \`libwuhu_rust_ffi.a\` sha256 \`$(sha256 lib/libwuhu_rust_ffi.a | cut -d' ' -f1)\`, $(wc -l < actual.syms | tr -d ' ') C API symbols, covering all $(wc -l < loro.syms | tr -d ' ') of \`$(loro_slice "$target")/libloro_swift.a\` and all $(wc -l < "$REF/iroh.syms" | tr -d ' ') \`wi_\` functions; \`loroFFI.h\` is byte-identical to that slice's and \`wuhu_iroh.h\` to the crate's. A binary linking it links \`$native\` (rustc's native-static-libs)." >> "$WORK/provenance.md"
 )
 for target in $TARGETS; do slice "$target"; done
 
@@ -150,7 +199,12 @@ cp PROVENANCE.md "$DIST/PROVENANCE.md"
   echo
   echo "## This build"
   echo
-  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$([ "$KIND" = apple ] && echo ", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOS, iOS $IOS, visionOS $XROS")."
+  echo "- \`$(uname -srm)\`, \`$(rustc "+$RUST" -V)\`$(case "$KIND" in
+    apple) echo ", \`$(xcodebuild -version | tr '\n' ' ' | sed 's/ $//')\`; deployment targets macOS $MACOS, iOS $IOS, visionOS $XROS" ;;
+    android) echo ", Android NDK $(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK/source.properties"), API $ANDROID_API" ;;
+    ohos) echo ", OpenHarmony SDK native $(jq -r '.version + " (API " + .apiVersion + ")"' "$OHOS_NDK/oh-uni-package.json")" ;;
+    windows) echo ", MSVC with the dynamic CRT" ;;
+  esac)."
   echo "- \`Cargo.lock\` sha256 \`$(sha256 Cargo.lock | cut -d' ' -f1)\`."
   while read -r crate version sha; do
     echo "- \`$crate\` $version: the crates.io \`.crate\` of sha256 \`$sha\` with \`patches/$crate-$version.patch\` (sha256 \`$(sha256 "patches/$crate-$version.patch" | cut -d' ' -f1)\`)."
@@ -167,6 +221,31 @@ case "$KIND" in
     echo "- Linux URL IDNA: \`include/WuhuURLIDNA.h\` sha256 \`$(sha256 WuhuURLIDNA.h | cut -d' ' -f1)\`, global text symbol \`wuhu_idna\`, notice \`LICENSE-url-idna\`." >> "$DIST/PROVENANCE.md"
     mv "$DIST" "$WORK/wuhu-rust-ffi"
     tar czf "$OUT/$NAME-x86_64-linux-gnu.tar.gz" -C "$WORK" wuhu-rust-ffi
+    ;;
+  linux-arm64 | android | ohos | windows)
+    mkdir -p "$DIST/lib"
+    first=${TARGETS%% *}
+    cp -R "$WORK/$first/include" "$DIST/"
+    for target in $TARGETS; do
+      diff -r "$WORK/$first/include" "$WORK/$target/include"
+      if [ "$KIND" = linux-arm64 ]; then
+        cp "$WORK/$target/lib/libwuhu_rust_ffi.a" "$DIST/lib/"
+      else
+        cp -R "$WORK/$target/lib" "$DIST/lib/$target"
+      fi
+    done
+    case "$KIND" in
+      linux-arm64 | ohos)
+        cp WuhuURLIDNA.h "$DIST/include/"
+        cp LICENSE-url-idna "$DIST/"
+        echo "- URL IDNA (target_os linux): \`include/WuhuURLIDNA.h\` sha256 \`$(sha256 WuhuURLIDNA.h | cut -d' ' -f1)\`, global text symbol \`wuhu_idna\`, notice \`LICENSE-url-idna\`." >> "$DIST/PROVENANCE.md"
+        ;;
+    esac
+    mv "$DIST" "$WORK/wuhu-rust-ffi"
+    case "$KIND" in
+      linux-arm64) tar czf "$OUT/$NAME-aarch64-linux-gnu.tar.gz" -C "$WORK" wuhu-rust-ffi ;;
+      *) tar czf "$OUT/$NAME-$KIND.tar.gz" -C "$WORK" wuhu-rust-ffi ;;
+    esac
     ;;
   apple)
     LIBRARIES=()
