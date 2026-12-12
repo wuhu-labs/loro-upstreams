@@ -11,6 +11,8 @@ jobs:
         include:
           - runner: ubuntu-24.04
             kind: linux
+          - runner: ubuntu-24.04
+            kind: musl
           - runner: macos-15
             kind: apple
     runs-on: ${{ matrix.runner }}
