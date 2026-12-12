@@ -111,7 +111,8 @@ REF="$WORK/reference"
 mkdir "$REF"
 cd "$REF"
 fetch "https://github.com/loro-dev/loro-swift/releases/download/$LORO/loroFFI.xcframework.zip" loro.zip "$XCFRAMEWORK_SHA"
-unzip -q loro.zip
+# Windows runners have 7-Zip and no unzip.
+if command -v unzip > /dev/null; then unzip -q loro.zip; else 7z x -bso0 loro.zip; fi
 for file in wuhu_iroh.h module.modulemap; do
   curl -sSfL -o "$file" "https://raw.githubusercontent.com/wuhu-labs/wuhu-upstreams/$IROH_COMMIT/iroh/include/$file"
 done
