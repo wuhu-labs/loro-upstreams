@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Builds wuhu-rust-ffi, loro-swift's Rust FFI and Wuhu's iroh C ABI in one
-# staticlib with one Rust std, for every target of one kind:
+# Builds wuhu-rust-ffi, loro-swift's Rust FFI, Wuhu's iroh C ABI and Wuhu's net
+# C ABI in one staticlib with one Rust std, for every target of one kind:
 #   build.sh linux <out>   x86_64-unknown-linux-gnu, one tarball
 #   build.sh apple <out>   one xcframework: arm64 macOS, iOS, visionOS and their simulators
 # Each target's library is checked against what it replaces: loroFFI.h is
 # byte-identical to that slice's in loro-swift's xcframework and every C symbol
 # of its libloro_swift.a is defined; wuhu_iroh.h is byte-identical to the iroh
 # crate's at the commit Cargo.toml pins and every wi_ function it declares is
-# defined; the library carries exactly one Rust std. Each Apple slice keeps
-# each module in a header directory named after it, with its reference's module
+# defined; wuhu_net.h likewise against the net crate's at its pinned commit,
+# with every wn_ function; the library carries exactly one Rust std. Each Apple
+# slice keeps each module in a header directory named after it, with its
+# reference's module
 # map: clang finds an implicit module only at <search path>/<module>/. Each
 # crate of PATCHED is the crates.io tarball of that version and sha256 with
 # patches/<crate>-<version>.patch applied, extracted into patched/, which
@@ -18,7 +20,7 @@ umask 022
 KIND=$1
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 LORO=1.17.1
-REVISION=9
+REVISION=10
 RUST=1.100.0
 XCFRAMEWORK_SHA=f2d172602cf43e0667d57067d5c8a93650ee0bc91139cce6aced8f469352daaf
 # The lowest floors of the Swift modules that link it (Wuhu's Loro module).
@@ -55,6 +57,7 @@ fetch() { curl -sSfL -o "$2" "$1"; echo "$3  $2" | sha256 -c -; }
 # reads the bitcode in Rust staticlibs, which Apple's nm cannot.
 LORO_API='uniffi_|ffi_loro'
 IROH_API='wi_'
+NET_API='wn_'
 api_symbols() { "$NM" -g --quiet "$1" | awk '$2 == "T" { sub(/^_/, "", $3); print $3 }' | grep -E "^($2)" | sort -u; }
 
 if ! command -v rustup >/dev/null; then
@@ -83,6 +86,10 @@ IROH_PACKAGE=$(jq -c '.packages[] | select(.name == "wuhu_iroh")' "$WORK/metadat
 IROH_CRATE=$(dirname "$(echo "$IROH_PACKAGE" | jq -r .manifest_path)")
 IROH_COMMIT=$(echo "$IROH_PACKAGE" | jq -r .source | sed -n 's/^git+https:\/\/github.com\/wuhu-labs\/wuhu-upstreams?rev=[0-9a-f]*#\([0-9a-f]\{40\}\)$/\1/p')
 test -n "$IROH_COMMIT"
+NET_PACKAGE=$(jq -c '.packages[] | select(.name == "wuhu_net")' "$WORK/metadata.json")
+NET_CRATE=$(dirname "$(echo "$NET_PACKAGE" | jq -r .manifest_path)")
+NET_COMMIT=$(echo "$NET_PACKAGE" | jq -r .source | sed -n 's/^git+https:\/\/github.com\/wuhu-labs\/wuhu-upstreams?rev=[0-9a-f]*#\([0-9a-f]\{40\}\)$/\1/p')
+test -n "$NET_COMMIT"
 IROH=$(jq -r '.packages[] | select(.name == "iroh") | .version' "$WORK/metadata.json")
 echo "$IROH" | grep -Ex '[0-9]+\.[0-9]+\.[0-9]+'
 NAME="wuhu-rust-ffi-$LORO-iroh-$IROH-$REVISION"
@@ -97,6 +104,12 @@ for file in wuhu_iroh.h module.modulemap; do
 done
 # The functions the header declares, after the preprocessor dropped its comments.
 cc -E -P wuhu_iroh.h | grep -oE "(^|[^A-Za-z0-9_])$IROH_API[A-Za-z0-9_]*[[:space:]]*\(" | sed -E 's/.*(wi_[A-Za-z0-9_]*).*/\1/' | sort -u > iroh.syms
+# The net crate's header and module map, apart: both crates name theirs module.modulemap.
+mkdir net
+for file in wuhu_net.h module.modulemap; do
+  curl -sSfL -o "net/$file" "https://raw.githubusercontent.com/wuhu-labs/wuhu-upstreams/$NET_COMMIT/net/include/$file"
+done
+cc -E -P net/wuhu_net.h | grep -oE "(^|[^A-Za-z0-9_])$NET_API[A-Za-z0-9_]*[[:space:]]*\(" | sed -E 's/.*(wn_[A-Za-z0-9_]*).*/\1/' | sort -u > net.syms
 
 : > "$WORK/provenance.md"
 # Builds and checks one target's library into $WORK/<target>/{lib,include}.
@@ -122,21 +135,24 @@ slice() (
   cargo "+$RUST" run --locked --release -p uniffi-bindgen -- generate --library "$lib" --no-format --language swift --out-dir "$dir/gen"
   cp "$dir/gen/loroFFI.h" "$dir/include/"
   cp "$IROH_CRATE/include/wuhu_iroh.h" "$dir/include/"
+  cp "$NET_CRATE/include/wuhu_net.h" "$dir/include/"
 
   cd "$dir"
   cmp "$loro/Headers/loroFFI/loroFFI.h" include/loroFFI.h
   cmp "$REF/wuhu_iroh.h" include/wuhu_iroh.h
   cmp "$REF/module.modulemap" "$IROH_CRATE/include/module.modulemap"
+  cmp "$REF/net/wuhu_net.h" include/wuhu_net.h
+  cmp "$REF/net/module.modulemap" "$NET_CRATE/include/module.modulemap"
   api_symbols "$loro/libloro_swift.a" "$LORO_API" > loro.syms
-  sort -u loro.syms "$REF/iroh.syms" > expected.syms
-  api_symbols lib/libwuhu_rust_ffi.a "$LORO_API|$IROH_API|wuhu_idna" > actual.syms
+  sort -u loro.syms "$REF/iroh.syms" "$REF/net.syms" > expected.syms
+  api_symbols lib/libwuhu_rust_ffi.a "$LORO_API|$IROH_API|$NET_API|wuhu_idna" > actual.syms
   comm -23 expected.syms actual.syms > missing.syms
   test ! -s missing.syms
   if [ "$target" = x86_64-unknown-linux-gnu ]; then
     grep -x wuhu_idna actual.syms
   fi
   test "$("$NM" -g --quiet lib/libwuhu_rust_ffi.a | grep -c ' T _\{0,1\}rust_eh_personality$')" -eq 1
-  echo "- \`$target\`: \`libwuhu_rust_ffi.a\` sha256 \`$(sha256 lib/libwuhu_rust_ffi.a | cut -d' ' -f1)\`, $(wc -l < actual.syms | tr -d ' ') C API symbols, covering all $(wc -l < loro.syms | tr -d ' ') of \`$(loro_slice "$target")/libloro_swift.a\` and all $(wc -l < "$REF/iroh.syms" | tr -d ' ') \`wi_\` functions; \`loroFFI.h\` is byte-identical to that slice's and \`wuhu_iroh.h\` to the crate's." >> "$WORK/provenance.md"
+  echo "- \`$target\`: \`libwuhu_rust_ffi.a\` sha256 \`$(sha256 lib/libwuhu_rust_ffi.a | cut -d' ' -f1)\`, $(wc -l < actual.syms | tr -d ' ') C API symbols, covering all $(wc -l < loro.syms | tr -d ' ') of \`$(loro_slice "$target")/libloro_swift.a\`, all $(wc -l < "$REF/iroh.syms" | tr -d ' ') \`wi_\` functions and all $(wc -l < "$REF/net.syms" | tr -d ' ') \`wn_\` functions; \`loroFFI.h\` is byte-identical to that slice's, \`wuhu_iroh.h\` and \`wuhu_net.h\` to their crates'." >> "$WORK/provenance.md"
 )
 for target in $TARGETS; do slice "$target"; done
 
@@ -155,7 +171,7 @@ cp PROVENANCE.md "$DIST/PROVENANCE.md"
   while read -r crate version sha; do
     echo "- \`$crate\` $version: the crates.io \`.crate\` of sha256 \`$sha\` with \`patches/$crate-$version.patch\` (sha256 \`$(sha256 "patches/$crate-$version.patch" | cut -d' ' -f1)\`)."
   done <<< "$PATCHED"
-  echo "- References: loro-swift $LORO's \`loroFFI.xcframework.zip\` (sha256 \`$XCFRAMEWORK_SHA\`); \`iroh/include/wuhu_iroh.h\` of wuhu-labs/wuhu-upstreams at \`$IROH_COMMIT\`."
+  echo "- References: loro-swift $LORO's \`loroFFI.xcframework.zip\` (sha256 \`$XCFRAMEWORK_SHA\`); \`iroh/include/wuhu_iroh.h\` of wuhu-labs/wuhu-upstreams at \`$IROH_COMMIT\`; \`net/include/wuhu_net.h\` of wuhu-labs/wuhu-upstreams at \`$NET_COMMIT\`."
   cat "$WORK/provenance.md"
 } >> "$DIST/PROVENANCE.md"
 
@@ -172,9 +188,10 @@ case "$KIND" in
     LIBRARIES=()
     for target in $TARGETS; do
       headers="$WORK/$target/Headers"
-      mkdir -p "$headers/loroFFI" "$headers/CIroh"
+      mkdir -p "$headers/loroFFI" "$headers/CIroh" "$headers/CWuhuNet"
       cp "$WORK/$target/include/loroFFI.h" "$REF/loroFFI.xcframework/$(loro_slice "$target")/Headers/loroFFI/module.modulemap" "$headers/loroFFI/"
       cp "$WORK/$target/include/wuhu_iroh.h" "$REF/module.modulemap" "$headers/CIroh/"
+      cp "$WORK/$target/include/wuhu_net.h" "$REF/net/module.modulemap" "$headers/CWuhuNet/"
       LIBRARIES+=(-library "$WORK/$target/lib/libwuhu_rust_ffi.a" -headers "$WORK/$target/Headers")
     done
     xcodebuild -create-xcframework "${LIBRARIES[@]}" -output "$DIST/WuhuRustFFI.xcframework"

@@ -5253,6 +5253,7 @@ dependencies = [
  "unicode-normalization",
  "uniffi",
  "wuhu_iroh",
+ "wuhu_net",
 ]
 
 [[package]]
@@ -5270,6 +5271,16 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "wuhu_net"
+version = "0.1.0"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=d7d6d5c329a8b1c7e2e8e210b04c12bd01f7ccf9#d7d6d5c329a8b1c7e2e8e210b04c12bd01f7ccf9"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "tokio",
 ]
 
 [[package]]
