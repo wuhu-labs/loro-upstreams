@@ -28,6 +28,8 @@ jobs:
       run:
         shell: bash
     steps:
+      # Windows' git checks text out with CRLF, which would change the recipe and PROVENANCE.md's sha256s.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - if: matrix.kind == 'android'
         run: |

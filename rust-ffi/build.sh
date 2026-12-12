@@ -166,7 +166,7 @@ slice() (
   case "$target" in
     *-linux-gnu) strip --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
     *-apple-*) strip -S "$dir/lib/libwuhu_rust_ffi.a" ;;
-    # llvm-strip refuses the import-library members of an MSVC archive ("unsupported object file format").
+    # llvm-strip refuses the import-library members of an MSVC archive ("unsupported object file format"); its CodeView debug sections are about 2% of it.
     *-windows-msvc) ;;
     *) "$LLVM/llvm-strip" --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
   esac
