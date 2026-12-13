@@ -13,7 +13,9 @@ uniffi = "=0.31.1"
 # Wuhu's C ABI over iroh (include/wuhu_iroh.h), pinned by commit.
 wuhu_iroh = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "ec332530136a4a95c77325e971ce1a31e5dfcdef" }
 # Wuhu's C ABI over hyper, rustls and tungstenite (include/wuhu_net.h), pinned by commit.
-wuhu_net = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "6f314946e4025ff7b1750f4ffc0b9df131fa7c0f" }
+wuhu_net = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "314c5d4260a8ef998cf16e40aa7bcbdc06903fc6" }
+# Wuhu's C ABI over ring, p256, sha2 and rcgen (include/wuhu_crypto.h), pinned by commit.
+wuhu_crypto = { git = "https://github.com/wuhu-labs/wuhu-upstreams", rev = "314c5d4260a8ef998cf16e40aa7bcbdc06903fc6" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 idna = "=1.1.0"
