@@ -5439,7 +5439,7 @@ dependencies = [
 [[package]]
 name = "wuhu_crypto"
 version = "0.1.0"
-source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=314c5d4260a8ef998cf16e40aa7bcbdc06903fc6#314c5d4260a8ef998cf16e40aa7bcbdc06903fc6"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=9840d1cb1fe862dd03ee56cf61b5f727feebddc2#9840d1cb1fe862dd03ee56cf61b5f727feebddc2"
 dependencies = [
  "p256",
  "rcgen",
@@ -5468,7 +5468,7 @@ dependencies = [
 [[package]]
 name = "wuhu_net"
 version = "0.1.0"
-source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=314c5d4260a8ef998cf16e40aa7bcbdc06903fc6#314c5d4260a8ef998cf16e40aa7bcbdc06903fc6"
+source = "git+https://github.com/wuhu-labs/wuhu-upstreams?rev=9840d1cb1fe862dd03ee56cf61b5f727feebddc2#9840d1cb1fe862dd03ee56cf61b5f727feebddc2"
 dependencies = [
  "arc-swap",
  "bytes",
