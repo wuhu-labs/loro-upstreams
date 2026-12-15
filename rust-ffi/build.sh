@@ -37,7 +37,7 @@ umask 022
 KIND=$1
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 LORO=1.17.1
-REVISION=11
+REVISION=12
 RUST=1.100.0
 XCFRAMEWORK_SHA=f2d172602cf43e0667d57067d5c8a93650ee0bc91139cce6aced8f469352daaf
 # The lowest floors of the Swift modules that link it (Wuhu's Loro module).
@@ -228,6 +228,21 @@ slice() (
     *-windows-msvc) ;;
     *) "$TOOLS/llvm-strip" --strip-debug "$dir/lib/libwuhu_rust_ffi.a" ;;
   esac
+  case "$target" in *-linux-ohos)
+    # compiler_builtins' emutls frees a thread's emulated TLS in the first round of
+    # pthread key destructors (it waits a round only on Bionic), so a destructor later
+    # in that round, libdispatch's among them, reads freed memory. The OpenHarmony
+    # SDK's compiler-rt, which every OHOS link carries, waits a round: it serves
+    # __emutls_get_address once this member, which nothing here calls, is gone.
+    local emutls
+    emutls=$("$OHOS_NDK/llvm/bin/llvm-ar" t "$dir/lib/libwuhu_rust_ffi.a" | grep -- '-emutls\.o$')
+    test "$(echo "$emutls" | wc -l)" -eq 1
+    symbols defined "$dir/lib/libwuhu_rust_ffi.a" weak > "$WORK/$target.defined"
+    "$OHOS_NDK/llvm/bin/llvm-ar" d "$dir/lib/libwuhu_rust_ffi.a" "$emutls"
+    test "$(symbols defined "$dir/lib/libwuhu_rust_ffi.a" weak | comm -23 "$WORK/$target.defined" -)" = __emutls_get_address
+    if symbols undefined "$dir/lib/libwuhu_rust_ffi.a" | grep -x __emutls_get_address; then exit 1; fi
+    ;;
+  esac
   cargo "+$RUST" run --locked --release -p uniffi-bindgen -- generate --library "$lib" --no-format --language swift --out-dir "$dir/gen"
   cp "$dir/gen/loroFFI.h" "$dir/include/"
   cp "$IROH_CRATE/include/wuhu_iroh.h" "$dir/include/"
@@ -253,6 +268,10 @@ slice() (
   esac
   test "$("$NM" -g --quiet lib/libwuhu_rust_ffi.a | tr -d '\r' | grep -c ' T _\{0,1\}rust_eh_personality$')" -eq 1
   local note=
+  case "$target" in *-linux-ohos)
+    note=" Its compiler_builtins \`emutls.o\` member is removed: it defined nothing else, and the library neither defines nor calls \`__emutls_get_address\`, which the OpenHarmony SDK's compiler-rt serves to the link."
+    ;;
+  esac
   case "$target" in *-linux-musl)
     # Against the musl and unwinder rustup ships for the target. A weak definition
     # yields to libc's (compiler_builtins' copies of libm are such); no other may meet one.
